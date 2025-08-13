@@ -43,10 +43,26 @@
 .muted { color: var(--muted); }
 
 /* Weekly bars */
-.weekly-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-items: end; height: 180px; padding-top: 16px; }
+.weekly-bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 10px; align-items: end; height: 180px; padding-top: 16px; }
 .weekly-bars .bar { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .weekly-bars .bar .fill { width: 100%; max-width: 20px; border-radius: 8px; background: linear-gradient(180deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 18px rgba(110,231,207,0.2); transition: height 220ms ease; }
 .weekly-bars .bar .label { font-size: 11px; color: var(--muted); }
+
+/* Insights */
+.insight-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.insight-metrics .metric { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 12px; }
+.insight-metrics .metric .label { color: var(--muted); font-size: 12px; }
+.insight-metrics .metric .value { font-size: 20px; font-weight: 700; margin-top: 6px; }
+
+.donut-wrap { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 16px; }
+.donut { filter: drop-shadow(0 4px 20px rgba(0,0,0,0.22)); }
+.donut-center { fill: var(--text); font-weight: 700; font-size: 16px; }
+.legend { display: flex; flex-direction: column; gap: 8px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.legend-item .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.legend-item .name { color: #e5e7eb; }
+.legend-item .spacer { flex: 1; height: 1px; background: rgba(255,255,255,0.06); margin: 0 8px; }
+.legend-item .val { color: var(--muted); }
 
 .footer { text-align: center; color: var(--muted); padding: 24px; }
 
