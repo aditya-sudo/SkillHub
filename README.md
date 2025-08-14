@@ -41,6 +41,20 @@ Prerequisites:
 - Python 3.10+
 - Local MongoDB (e.g., mongodb://localhost:27017)
 
+### One-command local run (dev.sh)
+
+On macOS/Linux:
+```
+chmod +x scripts/dev.sh
+./scripts/dev.sh
+```
+- Starts backend on http://localhost:8001 and frontend on http://localhost:3000
+- Creates backend/.env and frontend/.env if absent
+- Logs at .dev/backend.log and .dev/frontend.log
+- Stop with Ctrl+C
+
+On Windows (PowerShell/CMD): run the manual steps below, or use Git Bash to run dev.sh.
+
 ### Backend (FastAPI)
 
 1. Create virtual env and install deps
@@ -60,11 +74,7 @@ CORS_ORIGINS="*"
 
 3. Run the API locally (port 8001):
 ```
-# Option A: uvicorn (dev only)
 uvicorn server:app --host 0.0.0.0 --port 8001 --reload
-
-# Option B: python -m uvicorn (if uvicorn installed globally)
-python -m uvicorn server:app --host 0.0.0.0 --port 8001 --reload
 ```
 
 API will be available at:
@@ -83,7 +93,6 @@ yarn install
 2. Configure environment
 Create `frontend/.env`:
 ```
-# When running locally, point the frontend to your local FastAPI
 REACT_APP_BACKEND_URL=http://localhost:8001
 WDS_SOCKET_PORT=3000
 ```
