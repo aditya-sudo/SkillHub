@@ -35,5 +35,8 @@
 .legend-item .spacer { flex:1; height:1px; background: rgba(255,255,255,0.06); margin:0 8px; }
 .legend-item .val { color:var(--muted); }
 
+/* Import preview */
+.import-preview { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 10px; }
+
 .footer { text-align:center; color:var(--muted); padding:24px; }
 button, input, textarea, select { outline:none; }

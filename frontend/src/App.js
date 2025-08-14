@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Progress } from "./components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./components/ui/dialog";
+import { Checkbox } from "./components/ui/checkbox";
 import { CalendarIcon, Trash2, Plus, Import, Download } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -112,6 +113,15 @@ function computeStreaks(series, goal) {
   return { current, best };
 }
 
+// --- Import helpers ---
+const sigFor = (e) => {
+  const title = (e.title || "").toLowerCase().trim();
+  const type = e.type || "";
+  const day = new Date(e.date).toISOString().slice(0, 10);
+  const mins = Number(e.timeSpentMinutes) || 0;
+  return `${title}|${type}|${day}|${mins}`;
+};
+
 function App() {
   const [entries, setEntries] = useState([]);
   const [stats, setStats] = useState({ series: [], maxMinutes: 0 });
@@ -124,10 +134,10 @@ function App() {
   const [minutes, setMinutes] = useState(30);
   const [notes, setNotes] = useState("");
 
-  // insights
+  // insights and charts
   const [weeklyGoal, setWeeklyGoal] = useLocalNumber("weeklyGoalMinutes", 300);
-  const [donutRange, setDonutRange] = useState("30"); // "30" | "60" | "90"
-  const [chartMode, setChartMode] = useState("weekly"); // weekly | monthly
+  const [donutRange, setDonutRange] = useState("30"); // 30|60|90
+  const [chartMode, setChartMode] = useState("weekly"); // weekly|monthly
 
   const api = useMemo(() => axios.create({ baseURL: API }), []);
 
@@ -155,12 +165,9 @@ function App() {
     if (!title.trim()) return;
     try {
       const payload = {
-        title: title.trim(),
-        type,
-        date: date.toISOString(),
+        title: title.trim(), type, date: date.toISOString(),
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
-        timeSpentMinutes: Number(minutes) || 0,
-        notes,
+        timeSpentMinutes: Number(minutes) || 0, notes,
       };
       await api.post("/entries", payload);
       setTitle(""); setType(TYPES[0]); setDate(new Date()); setTags(""); setMinutes(30); setNotes("");
@@ -204,10 +211,7 @@ function App() {
     for (const e of entries) {
       const d = new Date(e.date);
       const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, "0")}`;
-      if (buckets.has(key)) {
-        const b = buckets.get(key);
-        b.totalMinutes += Number(e.timeSpentMinutes) || 0;
-      }
+      if (buckets.has(key)) { const b = buckets.get(key); b.totalMinutes += Number(e.timeSpentMinutes) || 0; }
     }
     buckets.forEach((v) => res.push(v));
     return res;
@@ -221,15 +225,9 @@ function App() {
   const download = (filename, content, mime = "application/octet-stream") => {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    const a = document.createElement("a"); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   };
-
-  const exportJSON = () => {
-    const data = JSON.stringify(entries, null, 2);
-    download("learn-logger-entries.json", data, "application/json");
-  };
-
+  const exportJSON = () => { const data = JSON.stringify(entries, null, 2); download("learn-logger-entries.json", data, "application/json"); };
   const exportCSV = () => {
     const header = ["id","title","type","date","tags","timeSpentMinutes","notes","createdAt"]; 
     const rows = entries.map(e => [e.id, e.title, e.type, e.date, (e.tags||[]).join(";"), e.timeSpentMinutes, (e.notes||"").replace(/\n/g, " "), e.createdAt]);
@@ -237,9 +235,13 @@ function App() {
     download("learn-logger-entries.csv", csv, "text/csv");
   };
 
-  // Import
+  // Import with safety: dry-run and duplicate detection
   const [importText, setImportText] = useState("");
   const [importMsg, setImportMsg] = useState("");
+  const [preview, setPreview] = useState(null); // { items:[{idx, data, sig, status, selected}] }
+  const [skipExisting, setSkipExisting] = useState(true);
+  const [dedupWithin, setDedupWithin] = useState(true);
+
   const parseAndNormalize = (raw) => {
     const arr = Array.isArray(raw) ? raw : (raw?.entries || []);
     return arr.map((e) => ({
@@ -251,28 +253,52 @@ function App() {
       notes: e.notes || "",
     }));
   };
-  const runImport = async (items) => {
-    let ok = 0, fail = 0;
-    for (const it of items) {
-      try { await api.post("/entries", it); ok += 1; } catch (e) { fail += 1; }
-    }
-    setImportMsg(`Imported ${ok} item(s). ${fail > 0 ? fail + ' failed.' : ''}`);
-    await fetchAll();
+
+  const makePreview = (items) => {
+    const existingSet = new Set(entries.map(sigFor));
+    const seen = new Set();
+    let idx = 0;
+    const enriched = items.map((it) => {
+      const sig = sigFor(it);
+      let status = "new";
+      if (existingSet.has(sig)) status = "existing";
+      else if (seen.has(sig)) status = "file-duplicate";
+      seen.add(sig);
+      const selected = (status === "new") || (!skipExisting && status === "existing") || (!dedupWithin && status === "file-duplicate");
+      return { idx: idx++, data: it, sig, status, selected };
+    });
+    setPreview({ items: enriched });
+  };
+
+  const dryRunFromText = () => {
+    setImportMsg("");
+    try { const json = JSON.parse(importText); const items = parseAndNormalize(json); makePreview(items); }
+    catch { setImportMsg("Invalid JSON in textarea."); setPreview(null); }
   };
 
   const onImportFile = async (file) => {
     if (!file) return;
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-      const items = parseAndNormalize(json);
-      await runImport(items);
-    } catch (e) { setImportMsg("Invalid file content. Please provide JSON."); }
+    setImportMsg("");
+    try { const text = await file.text(); setImportText(text); const json = JSON.parse(text); const items = parseAndNormalize(json); makePreview(items); }
+    catch { setImportMsg("Invalid file content. Please provide JSON."); setPreview(null); }
   };
 
-  const onImportText = async () => {
-    try { const json = JSON.parse(importText); const items = parseAndNormalize(json); await runImport(items); }
-    catch { setImportMsg("Invalid JSON in textarea."); }
+  const toggleSelectAll = (checked) => {
+    if (!preview) return;
+    setPreview({ items: preview.items.map((x) => ({ ...x, selected: !!checked })) });
+  };
+
+  const importSelected = async () => {
+    if (!preview) return;
+    let ok = 0, fail = 0;
+    for (const it of preview.items) {
+      if (!it.selected) continue;
+      if (skipExisting && it.status === "existing") continue;
+      if (dedupWithin && it.status === "file-duplicate") continue;
+      try { await api.post("/entries", it.data); ok += 1; } catch { fail += 1; }
+    }
+    setImportMsg(`Imported ${ok} item(s). ${fail > 0 ? fail + ' failed.' : ''}`);
+    await fetchAll();
   };
 
   return (
@@ -405,19 +431,72 @@ function App() {
                       </DialogTrigger>
                       <DialogContent>
                         <DialogHeader><DialogTitle>Import entries (JSON)</DialogTitle></DialogHeader>
-                        <div className="grid gap-3">
+                        <div className="grid gap-4 max-h-[70vh] overflow-y-auto pr-1">
                           <div className="grid gap-1">
                             <Label>Paste JSON</Label>
                             <Textarea rows={6} placeholder='[{"title":"...","type":"Skill","date":"2025-08-13T00:00:00Z","tags":["js"],"timeSpentMinutes":30,"notes":"..."}]' value={importText} onChange={(e) => setImportText(e.target.value)} />
-                            <div className="flex gap-2">
-                              <Button onClick={onImportText}>Import from text</Button>
-                              <Button variant="outline" onClick={() => { setImportText(""); setImportMsg(""); }}>Clear</Button>
+                            <div className="flex flex-wrap gap-2">
+                              <Button onClick={dryRunFromText}>Dry run</Button>
+                              <Button variant="outline" onClick={() => { setImportText(""); setImportMsg(""); setPreview(null); }}>Clear</Button>
                             </div>
                           </div>
-                          <div className="grid gap-1">
+                          <div className="grid gap-2">
                             <Label>Or choose a JSON file</Label>
                             <Input type="file" accept="application/json,.json" onChange={(e) => onImportFile(e.target.files?.[0])} />
                           </div>
+
+                          <div className="grid gap-2">
+                            <div className="flex items-center gap-4">
+                              <label className="flex items-center gap-2"><Checkbox checked={skipExisting} onCheckedChange={(v) => { setSkipExisting(!!v); if (preview) makePreview(preview.items.map(x=>x.data)); }} /> <span className="text-sm">Skip existing duplicates</span></label>
+                              <label className="flex items-center gap-2"><Checkbox checked={dedupWithin} onCheckedChange={(v) => { setDedupWithin(!!v); if (preview) makePreview(preview.items.map(x=>x.data)); }} /> <span className="text-sm">Deduplicate within file</span></label>
+                            </div>
+                            {preview && (
+                              <div className="import-preview">
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="muted text-sm">{preview.items.filter(i=>i.selected).length} selected • {preview.items.length} total</div>
+                                  <div className="flex gap-2">
+                                    <Button variant="outline" onClick={() => toggleSelectAll(true)}>Select all</Button>
+                                    <Button variant="outline" onClick={() => toggleSelectAll(false)}>Clear selection</Button>
+                                  </div>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <Table>
+                                    <TableHeader>
+                                      <TableRow>
+                                        <TableHead></TableHead>
+                                        <TableHead>Title</TableHead>
+                                        <TableHead>Date</TableHead>
+                                        <TableHead>Type</TableHead>
+                                        <TableHead>Minutes</TableHead>
+                                        <TableHead>Status</TableHead>
+                                      </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                      {preview.items.map((it) => (
+                                        <TableRow key={it.idx}>
+                                          <TableCell><Checkbox checked={!!it.selected} onCheckedChange={(v) => setPreview({ items: preview.items.map(x => x.idx === it.idx ? { ...x, selected: !!v } : x) })} /></TableCell>
+                                          <TableCell>{it.data.title}</TableCell>
+                                          <TableCell>{formatDate(it.data.date)}</TableCell>
+                                          <TableCell><Badge variant="secondary">{it.data.type}</Badge></TableCell>
+                                          <TableCell>{it.data.timeSpentMinutes}</TableCell>
+                                          <TableCell>
+                                            {it.status === 'new' && <Badge>New</Badge>}
+                                            {it.status === 'existing' && <Badge variant="outline">Existing duplicate</Badge>}
+                                            {it.status === 'file-duplicate' && <Badge variant="destructive">File duplicate</Badge>}
+                                          </TableCell>
+                                        </TableRow>
+                                      ))}
+                                    </TableBody>
+                                  </Table>
+                                </div>
+                                <div className="flex items-center justify-between mt-3">
+                                  <div className="muted text-xs">Tip: Duplicates are detected by same title (case-insensitive), type, day and minutes.</div>
+                                  <Button onClick={importSelected}>Import selected</Button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
                           {importMsg && <div className="muted text-sm">{importMsg}</div>}
                         </div>
                       </DialogContent>
