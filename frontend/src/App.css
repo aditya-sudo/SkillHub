@@ -1,70 +1,39 @@
 @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap");
 
-:root {
-  --bg: #0b0c0e;
-  --panel: rgba(255, 255, 255, 0.08);
-  --ring: rgba(255, 255, 255, 0.15);
-  --text: #e8e9ed;
-  --muted: #a3a7b0;
-  --accent: #6ee7cf; /* soft teal */
-  --accent-2: #ffd580; /* soft amber */
-}
-
+:root { --bg:#0b0c0e; --panel:rgba(255,255,255,0.08); --ring:rgba(255,255,255,0.15); --text:#e8e9ed; --muted:#a3a7b0; --accent:#6ee7cf; --accent-2:#ffd580; }
 * { box-sizing: border-box; }
 
-.app-root {
-  min-height: 100vh;
-  background:
-    radial-gradient(1200px 600px at 20% -10%, rgba(110,231,207,0.10), transparent 60%),
-    radial-gradient(1000px 500px at 90% 0%, rgba(255,213,128,0.10), transparent 60%),
-    var(--bg);
-  color: var(--text);
-  font-family: "Figtree", ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
-}
+.app-root { min-height:100vh; background: radial-gradient(1200px 600px at 20% -10%, rgba(110,231,207,0.10), transparent 60%), radial-gradient(1000px 500px at 90% 0%, rgba(255,213,128,0.10), transparent 60%), var(--bg); color:var(--text); font-family:"Figtree", ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji"; }
+.app-header { position:sticky; top:0; z-index:10; backdrop-filter: blur(14px); background: linear-gradient(to bottom, rgba(11,12,14,0.85), rgba(11,12,14,0.45) 60%, transparent); border-bottom:1px solid rgba(255,255,255,0.06); padding:24px 24px 12px 24px; }
+.app-header .brand { display:flex; align-items:center; gap:12px; }
+.app-header .brand .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 24px var(--accent); }
+.app-header h1 { font-size:22px; font-weight:700; letter-spacing:0.2px; margin:0; }
+.app-header .sub { color:var(--muted); font-size:14px; margin-top:6px; }
+.container { max-width:1100px; margin:0 auto; padding:24px; }
+.glass { background:var(--panel); border:1px solid rgba(255,255,255,0.06); box-shadow:0 10px 30px rgba(0,0,0,0.25); }
+.muted { color:var(--muted); }
 
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  backdrop-filter: blur(14px);
-  background: linear-gradient(to bottom, rgba(11,12,14,0.85), rgba(11,12,14,0.45) 60%, transparent);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
-  padding: 24px 24px 12px 24px;
-}
-.app-header .brand { display: flex; align-items: center; gap: 12px; }
-.app-header .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 24px var(--accent); }
-.app-header h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.2px; margin: 0; }
-.app-header .sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
-
-.container { max-width: 1100px; margin: 0 auto; padding: 24px; }
-
-.glass { background: var(--panel); border: 1px solid rgba(255,255,255,0.06); box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
-
-.muted { color: var(--muted); }
-
-/* Weekly bars */
-.weekly-bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 10px; align-items: end; height: 180px; padding-top: 16px; }
-.weekly-bars .bar { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.weekly-bars .bar .fill { width: 100%; max-width: 20px; border-radius: 8px; background: linear-gradient(180deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 18px rgba(110,231,207,0.2); transition: height 220ms ease; }
-.weekly-bars .bar .label { font-size: 11px; color: var(--muted); }
+/* Bars */
+.bars { display:flex; align-items:flex-end; gap:10px; height:180px; padding-top:16px; overflow-x:auto; }
+.bar { display:flex; flex-direction:column; align-items:center; gap:8px; }
+.bar .fill { width:18px; border-radius:8px; background: linear-gradient(180deg, var(--accent), var(--accent-2)); box-shadow:0 10px 18px rgba(110,231,207,0.2); transition: height 220ms ease; }
+.bar .label { font-size:11px; color:var(--muted); }
 
 /* Insights */
-.insight-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.insight-metrics .metric { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 12px; }
-.insight-metrics .metric .label { color: var(--muted); font-size: 12px; }
-.insight-metrics .metric .value { font-size: 20px; font-weight: 700; margin-top: 6px; }
+.insight-metrics { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:12px; }
+.insight-metrics .metric { background: rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.06); border-radius:12px; padding:12px; }
+.insight-metrics .metric .label { color:var(--muted); font-size:12px; }
+.insight-metrics .metric .value { font-size:20px; font-weight:700; margin-top:6px; }
 
-.donut-wrap { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 16px; }
+.donut-wrap { display:grid; grid-template-columns: 140px 1fr; align-items:center; gap:16px; }
 .donut { filter: drop-shadow(0 4px 20px rgba(0,0,0,0.22)); }
-.donut-center { fill: var(--text); font-weight: 700; font-size: 16px; }
-.legend { display: flex; flex-direction: column; gap: 8px; }
-.legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.legend-item .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.legend-item .name { color: #e5e7eb; }
-.legend-item .spacer { flex: 1; height: 1px; background: rgba(255,255,255,0.06); margin: 0 8px; }
-.legend-item .val { color: var(--muted); }
+.donut-center { fill: var(--text); font-weight:700; font-size:16px; }
+.legend { display:flex; flex-direction:column; gap:8px; }
+.legend-item { display:flex; align-items:center; gap:8px; font-size:14px; }
+.legend-item .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+.legend-item .name { color:#e5e7eb; }
+.legend-item .spacer { flex:1; height:1px; background: rgba(255,255,255,0.06); margin:0 8px; }
+.legend-item .val { color:var(--muted); }
 
-.footer { text-align: center; color: var(--muted); padding: 24px; }
-
-/* Tweak shadcn ui defaults subtly for dark bg */
-button, input, textarea, select { outline: none; }
+.footer { text-align:center; color:var(--muted); padding:24px; }
+button, input, textarea, select { outline:none; }

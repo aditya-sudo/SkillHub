@@ -13,7 +13,9 @@ import { Calendar } from "./components/ui/calendar";
 import { Badge } from "./components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { Progress } from "./components/ui/progress";
-import { CalendarIcon, Trash2, Plus } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./components/ui/dialog";
+import { CalendarIcon, Trash2, Plus, Import, Download } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -35,16 +37,16 @@ function formatDate(d) {
 
 function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
 
-function WeeklyBars({ data }) {
-  const max = Math.max(1, data.maxMinutes || 1);
+function Bars({ series }) {
+  const max = Math.max(1, ...series.map((s) => s.totalMinutes || 0));
   return (
-    <div className="weekly-bars">
-      {data.series?.map((w) => {
-        const h = Math.round((w.totalMinutes / max) * 140);
+    <div className="bars">
+      {series.map((w) => {
+        const h = Math.round(((w.totalMinutes || 0) / max) * 140);
         return (
-          <div className="bar" key={w.weekStart} title={`${w.weekStart} • ${w.totalMinutes}m`}>
+          <div className="bar" key={w.key} title={`${w.label} • ${w.totalMinutes || 0}m`}>
             <div className="fill" style={{ height: `${h}px` }} />
-            <div className="label">{w.weekStart.slice(5)}</div>
+            <div className="label">{w.label}</div>
           </div>
         );
       })}
@@ -59,7 +61,7 @@ function DonutChart({ slices, total }) {
   return (
     <svg width={140} height={140} viewBox="0 0 140 140" className="donut">
       <circle cx={70} cy={70} r={R} stroke="#2a2d33" strokeWidth={14} fill="none" />
-      {slices.map((s, idx) => {
+      {slices.map((s) => {
         const p = total > 0 ? s.value / total : 0;
         const len = p * C;
         const el = (
@@ -93,9 +95,7 @@ function useLocalNumber(key, defVal) {
     const num = raw ? parseInt(raw, 10) : defVal;
     return Number.isFinite(num) ? num : defVal;
   });
-  useEffect(() => {
-    localStorage.setItem(key, String(val));
-  }, [key, val]);
+  useEffect(() => { localStorage.setItem(key, String(val)); }, [key, val]);
   return [val, setVal];
 }
 
@@ -126,6 +126,8 @@ function App() {
 
   // insights
   const [weeklyGoal, setWeeklyGoal] = useLocalNumber("weeklyGoalMinutes", 300);
+  const [donutRange, setDonutRange] = useState("30"); // "30" | "60" | "90"
+  const [chartMode, setChartMode] = useState("weekly"); // weekly | monthly
 
   const api = useMemo(() => axios.create({ baseURL: API }), []);
 
@@ -161,25 +163,13 @@ function App() {
         notes,
       };
       await api.post("/entries", payload);
-      setTitle("");
-      setType(TYPES[0]);
-      setDate(new Date());
-      setTags("");
-      setMinutes(30);
-      setNotes("");
+      setTitle(""); setType(TYPES[0]); setDate(new Date()); setTags(""); setMinutes(30); setNotes("");
       await fetchAll();
-    } catch (err) {
-      console.error("Failed to create entry", err);
-    }
+    } catch (err) { console.error("Failed to create entry", err); }
   };
 
   const handleDelete = async (id) => {
-    try {
-      await api.delete(`/entries/${id}`);
-      await fetchAll();
-    } catch (err) {
-      console.error("Delete failed", err);
-    }
+    try { await api.delete(`/entries/${id}`); await fetchAll(); } catch (err) { console.error("Delete failed", err); }
   };
 
   // Derived for insights
@@ -188,103 +178,155 @@ function App() {
   const percentToGoal = weeklyGoal > 0 ? Math.min(100, Math.round((currentWeekMinutes / weeklyGoal) * 100)) : 0;
   const streaks = computeStreaks(stats.series || [], weeklyGoal);
 
-  const last30 = useMemo(() => {
+  // Donut breakdown by selected range
+  const donutData = useMemo(() => {
+    const days = parseInt(donutRange, 10) || 30;
     const now = new Date();
-    const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
     const filtered = entries.filter((e) => new Date(e.date) >= since);
-    const totals = {};
-    let sum = 0;
-    for (const e of filtered) {
-      const k = e.type || "Other";
-      const v = Number(e.timeSpentMinutes) || 0;
-      totals[k] = (totals[k] || 0) + v;
-      sum += v;
-    }
-    const slices = Object.entries(totals).map(([k, v]) => ({ key: k, value: v, color: TYPE_COLORS[k] || "#bdbdbd" }));
-    // Sort by value desc for consistent ring
-    slices.sort((a, b) => b.value - a.value);
+    const totals = {}; let sum = 0;
+    for (const e of filtered) { const k = e.type || "Other"; const v = Number(e.timeSpentMinutes) || 0; totals[k] = (totals[k] || 0) + v; sum += v; }
+    const slices = Object.entries(totals).map(([k, v]) => ({ key: k, value: v, color: TYPE_COLORS[k] || "#bdbdbd" })).sort((a, b) => b.value - a.value);
     return { slices, total: sum };
+  }, [entries, donutRange]);
+
+  // Monthly series from entries (last 12 months)
+  const monthlySeries = useMemo(() => {
+    const res = [];
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    const buckets = new Map();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth() + i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, "0")}`;
+      buckets.set(key, { key, label: d.toLocaleDateString(undefined, { month: "short" }), totalMinutes: 0 });
+    }
+    for (const e of entries) {
+      const d = new Date(e.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, "0")}`;
+      if (buckets.has(key)) {
+        const b = buckets.get(key);
+        b.totalMinutes += Number(e.timeSpentMinutes) || 0;
+      }
+    }
+    buckets.forEach((v) => res.push(v));
+    return res;
   }, [entries]);
+
+  // Build series for chart based on mode
+  const weeklySeries = useMemo(() => (stats.series || []).map((w) => ({ key: w.weekStart, label: w.weekStart.slice(5), totalMinutes: w.totalMinutes || 0 })), [stats]);
+  const chartSeries = chartMode === "weekly" ? weeklySeries : monthlySeries;
+
+  // Exports
+  const download = (filename, content, mime = "application/octet-stream") => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  };
+
+  const exportJSON = () => {
+    const data = JSON.stringify(entries, null, 2);
+    download("learn-logger-entries.json", data, "application/json");
+  };
+
+  const exportCSV = () => {
+    const header = ["id","title","type","date","tags","timeSpentMinutes","notes","createdAt"]; 
+    const rows = entries.map(e => [e.id, e.title, e.type, e.date, (e.tags||[]).join(";"), e.timeSpentMinutes, (e.notes||"").replace(/\n/g, " "), e.createdAt]);
+    const csv = [header.join(","), ...rows.map(r => r.map(v => typeof v === "string" && v.includes(",") ? `"${v.replace(/"/g, '""')}"` : v ?? "").join(","))].join("\n");
+    download("learn-logger-entries.csv", csv, "text/csv");
+  };
+
+  // Import
+  const [importText, setImportText] = useState("");
+  const [importMsg, setImportMsg] = useState("");
+  const parseAndNormalize = (raw) => {
+    const arr = Array.isArray(raw) ? raw : (raw?.entries || []);
+    return arr.map((e) => ({
+      title: e.title || "",
+      type: TYPES.includes(e.type) ? e.type : "Skill",
+      date: (e.date ? new Date(e.date) : new Date()).toISOString(),
+      tags: Array.isArray(e.tags) ? e.tags : String(e.tags || "").split(",").map(t => t.trim()).filter(Boolean),
+      timeSpentMinutes: Number(e.timeSpentMinutes) || 0,
+      notes: e.notes || "",
+    }));
+  };
+  const runImport = async (items) => {
+    let ok = 0, fail = 0;
+    for (const it of items) {
+      try { await api.post("/entries", it); ok += 1; } catch (e) { fail += 1; }
+    }
+    setImportMsg(`Imported ${ok} item(s). ${fail > 0 ? fail + ' failed.' : ''}`);
+    await fetchAll();
+  };
+
+  const onImportFile = async (file) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+      const items = parseAndNormalize(json);
+      await runImport(items);
+    } catch (e) { setImportMsg("Invalid file content. Please provide JSON."); }
+  };
+
+  const onImportText = async () => {
+    try { const json = JSON.parse(importText); const items = parseAndNormalize(json); await runImport(items); }
+    catch { setImportMsg("Invalid JSON in textarea."); }
+  };
 
   return (
     <div className="app-root">
       <header className="app-header">
-        <div className="brand">
-          <div className="dot" />
-          <h1>Learn Logger</h1>
-        </div>
+        <div className="brand"><div className="dot" /><h1>Learn Logger</h1></div>
         <div className="sub">Track what you learn, visualize your pace weekly.</div>
       </header>
 
       <main className="container">
         <section className="grid grid-cols-1 lg:grid-cols-[1.1fr,0.9fr] gap-6">
           <Card className="glass">
-            <CardHeader>
-              <CardTitle>Add a learning entry</CardTitle>
-            </CardHeader>
+            <CardHeader><CardTitle>Add a learning entry</CardTitle></CardHeader>
             <CardContent>
               <form className="grid gap-4" onSubmit={handleCreate}>
                 <div className="grid gap-2">
                   <Label htmlFor="title">Title</Label>
                   <Input id="title" placeholder="e.g. Promises in JS" value={title} onChange={(e) => setTitle(e.target.value)} />
                 </div>
-
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="grid gap-2">
                     <Label>Type</Label>
                     <Select value={type} onValueChange={setType}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TYPES.map((t) => (
-                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                        ))}
-                      </SelectContent>
+                      <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
+                      <SelectContent>{TYPES.map((t) => (<SelectItem key={t} value={t}>{t}</SelectItem>))}</SelectContent>
                     </Select>
                   </div>
-
                   <div className="grid gap-2">
                     <Label>Date</Label>
                     <Popover>
                       <PopoverTrigger asChild>
-                        <Button type="button" variant="outline" className="justify-start">
-                          <CalendarIcon />
-                          {date ? formatDate(date) : "Pick a date"}
-                        </Button>
+                        <Button type="button" variant="outline" className="justify-start"><CalendarIcon />{date ? formatDate(date) : "Pick a date"}</Button>
                       </PopoverTrigger>
                       <PopoverContent align="start" className="w-auto p-0">
-                        <Calendar
-                          mode="single"
-                          selected={date}
-                          onSelect={(d) => d && setDate(d)}
-                          initialFocus
-                        />
+                        <Calendar mode="single" selected={date} onSelect={(d) => d && setDate(d)} initialFocus />
                       </PopoverContent>
                     </Popover>
                   </div>
-
                   <div className="grid gap-2">
                     <Label>Time (minutes)</Label>
                     <Input type="number" min={0} value={minutes} onChange={(e) => setMinutes(clamp(parseInt(e.target.value || "0", 10), 0, 100000))} />
                   </div>
                 </div>
-
                 <div className="grid gap-2">
                   <Label>Tags (comma separated)</Label>
                   <Input placeholder="e.g. javascript, async" value={tags} onChange={(e) => setTags(e.target.value)} />
                 </div>
-
                 <div className="grid gap-2">
                   <Label>Notes</Label>
                   <Textarea rows={4} placeholder="What did you learn or build?" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
-
                 <div className="flex items-center gap-3">
                   <Button type="submit"><Plus /> Add Entry</Button>
-                  {tags.split(",").filter(Boolean).slice(0, 3).map((t) => (
-                    <Badge key={t.trim()}>{t.trim()}</Badge>
-                  ))}
+                  {tags.split(",").filter(Boolean).slice(0, 3).map((t) => (<Badge key={t.trim()}>{t.trim()}</Badge>))}
                 </div>
               </form>
             </CardContent>
@@ -292,19 +334,23 @@ function App() {
 
           <div className="flex flex-col gap-6">
             <Card className="glass">
-              <CardHeader>
-                <CardTitle>Your weekly pace</CardTitle>
-              </CardHeader>
+              <CardHeader><CardTitle>Your pace</CardTitle></CardHeader>
               <CardContent>
-                <WeeklyBars data={stats} />
-                <div className="muted text-sm mt-3">Bars show total minutes per week (last 24 weeks).</div>
+                <div className="flex items-center justify-between mb-2">
+                  <Tabs value={chartMode} onValueChange={setChartMode}>
+                    <TabsList>
+                      <TabsTrigger value="weekly">Weekly</TabsTrigger>
+                      <TabsTrigger value="monthly">Monthly</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                  <div className="muted text-xs">{chartMode === "weekly" ? "Last 24 weeks" : "Last 12 months"}</div>
+                </div>
+                <Bars series={chartSeries} />
               </CardContent>
             </Card>
 
             <Card className="glass">
-              <CardHeader>
-                <CardTitle>Insights</CardTitle>
-              </CardHeader>
+              <CardHeader><CardTitle>Insights</CardTitle></CardHeader>
               <CardContent>
                 <div className="grid gap-6">
                   <div className="grid gap-2">
@@ -323,35 +369,59 @@ function App() {
                   </div>
 
                   <div className="insight-metrics">
-                    <div className="metric">
-                      <div className="label">Current streak</div>
-                      <div className="value">{streaks.current} wk</div>
+                    <div className="metric"><div className="label">Current streak</div><div className="value">{streaks.current} wk</div></div>
+                    <div className="metric"><div className="label">Best streak</div><div className="value">{streaks.best} wk</div></div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="muted text-xs">Last {donutRange} days by type</div>
+                      <Tabs value={donutRange} onValueChange={setDonutRange}>
+                        <TabsList>
+                          <TabsTrigger value="30">30d</TabsTrigger>
+                          <TabsTrigger value="60">60d</TabsTrigger>
+                          <TabsTrigger value="90">90d</TabsTrigger>
+                        </TabsList>
+                      </Tabs>
                     </div>
-                    <div className="metric">
-                      <div className="label">Best streak</div>
-                      <div className="value">{streaks.best} wk</div>
+                    <div className="donut-wrap">
+                      <DonutChart slices={donutData.slices} total={donutData.total} />
+                      <div className="legend">
+                        {donutData.slices.length === 0 && (<div className="muted text-sm">No activity.</div>)}
+                        {donutData.slices.map((s) => { const pct = donutData.total > 0 ? Math.round((s.value / donutData.total) * 100) : 0; return (
+                          <div key={s.key} className="legend-item"><span className="dot" style={{ background: s.color }} /><span className="name">{s.key}</span><span className="spacer" /><span className="val">{s.value}m • {pct}%</span></div>
+                        ); })}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="donut-wrap">
-                    <DonutChart slices={last30.slices} total={last30.total} />
-                    <div className="legend">
-                      <div className="muted text-xs mb-2">Last 30 days by type</div>
-                      {last30.slices.length === 0 && (
-                        <div className="muted text-sm">No activity in the last 30 days.</div>
-                      )}
-                      {last30.slices.map((s) => {
-                        const pct = last30.total > 0 ? Math.round((s.value / last30.total) * 100) : 0;
-                        return (
-                          <div key={s.key} className="legend-item">
-                            <span className="dot" style={{ background: s.color }} />
-                            <span className="name">{s.key}</span>
-                            <span className="spacer" />
-                            <span className="val">{s.value}m • {pct}%</span>
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <Button variant="outline" onClick={exportJSON}><Download /> Export JSON</Button>
+                    <Button variant="outline" onClick={exportCSV}><Download /> Export CSV</Button>
+
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button variant="secondary"><Import /> Import</Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader><DialogTitle>Import entries (JSON)</DialogTitle></DialogHeader>
+                        <div className="grid gap-3">
+                          <div className="grid gap-1">
+                            <Label>Paste JSON</Label>
+                            <Textarea rows={6} placeholder='[{"title":"...","type":"Skill","date":"2025-08-13T00:00:00Z","tags":["js"],"timeSpentMinutes":30,"notes":"..."}]' value={importText} onChange={(e) => setImportText(e.target.value)} />
+                            <div className="flex gap-2">
+                              <Button onClick={onImportText}>Import from text</Button>
+                              <Button variant="outline" onClick={() => { setImportText(""); setImportMsg(""); }}>Clear</Button>
+                            </div>
                           </div>
-                        );
-                      })}
-                    </div>
+                          <div className="grid gap-1">
+                            <Label>Or choose a JSON file</Label>
+                            <Input type="file" accept="application/json,.json" onChange={(e) => onImportFile(e.target.files?.[0])} />
+                          </div>
+                          {importMsg && <div className="muted text-sm">{importMsg}</div>}
+                        </div>
+                      </DialogContent>
+                    </Dialog>
                   </div>
                 </div>
               </CardContent>
@@ -361,9 +431,7 @@ function App() {
 
         <section className="mt-8">
           <Card className="glass">
-            <CardHeader>
-              <CardTitle>Recent entries</CardTitle>
-            </CardHeader>
+            <CardHeader><CardTitle>Recent entries</CardTitle></CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
                 <Table>
@@ -385,24 +453,14 @@ function App() {
                         <TableCell><Badge variant="secondary">{e.type}</Badge></TableCell>
                         <TableCell>{e.timeSpentMinutes}</TableCell>
                         <TableCell>
-                          <div className="flex gap-1 flex-wrap">
-                            {(e.tags || []).map((t) => (
-                              <Badge key={t} variant="outline">{t}</Badge>
-                            ))}
-                          </div>
+                          <div className="flex gap-1 flex-wrap">{(e.tags || []).map((t) => (<Badge key={t} variant="outline">{t}</Badge>))}</div>
                         </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="icon" aria-label="Delete" title="Delete" onClick={() => handleDelete(e.id)}>
-                            <Trash2 />
-                          </Button>
-                        </TableCell>
+                        <TableCell className="text-right"><Button variant="ghost" size="icon" aria-label="Delete" title="Delete" onClick={() => handleDelete(e.id)}><Trash2 /></Button></TableCell>
                       </TableRow>
                     ))}
                     {entries.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={6}>
-                          <div className="muted">No entries yet. Add your first above.</div>
-                        </TableCell>
+                        <TableCell colSpan={6}><div className="muted">No entries yet. Add your first above.</div></TableCell>
                       </TableRow>
                     )}
                   </TableBody>
